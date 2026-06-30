@@ -2,69 +2,49 @@ from common_code.config import get_settings
 from common_code.logger.logger import get_logger, Logger
 from common_code.service.models import Service
 from common_code.service.enums import ServiceStatus
-from common_code.common.enums import FieldDescriptionType, ExecutionUnitTagName, ExecutionUnitTagAcronym
+from common_code.common.enums import (
+    FieldDescriptionType,
+    ExecutionUnitTagName,
+    ExecutionUnitTagAcronym,
+)
 from common_code.common.models import FieldDescription, ExecutionUnitTag
 from common_code.tasks.models import TaskData
-# Imports required by the service's model
-# TODO: 1. ADD REQUIRED IMPORTS (ALSO IN THE REQUIREMENTS.TXT)
+import cv2
+import numpy as np
 
+api_title = "Bach Style Detector API"
+api_summary = "Detects if sheet music matches J.S. Bach's structural texture."
+api_description = (
+    "Calculates sheet music ink texture density to output a Bach affinity percentage."
+)
+version = "1.0.0"
 settings = get_settings()
-
-# TODO: 6. CHANGE THE API DESCRIPTION AND SUMMARY
-api_description = """My service
-bla bla bla...
-"""
-api_summary = """My service
-bla bla bla...
-"""
-
-api_title = "My Service API"
-version = "0.0.1"
 
 
 class MyService(Service):
-    # TODO: 2. CHANGE THIS DESCRIPTION
-    """
-    My service model
-    """
-
-    # Any additional fields must be excluded for Pydantic to work
-    _model: object
     _logger: Logger
 
     def __init__(self):
         super().__init__(
-            # TODO: 3. CHANGE THE SERVICE NAME AND SLUG
-            name="My Service",
-            slug="my-service",
+            name="Bach Style Detector",
+            slug="bach-style-detector",
             url=settings.service_url,
             summary=api_summary,
             description=api_description,
             status=ServiceStatus.AVAILABLE,
-            # TODO: 4. CHANGE THE INPUT AND OUTPUT FIELDS, THE TAGS, FORMAT_HINT AND THE HAS_AI VARIABLE
-            # Examples of output format_hint are present below. Those are optional and
-            # can be used to provide more information about the expected output, which can be useful
-            # for debugging and for users of the service.
             data_in_fields=[
                 FieldDescription(
-                    name="image",
+                    name="sheet_music",
                     type=[
                         FieldDescriptionType.IMAGE_PNG,
                         FieldDescriptionType.IMAGE_JPEG,
+                        FieldDescriptionType.APPLICATION_PDF,
                     ],
                 ),
             ],
             data_out_fields=[
                 FieldDescription(
-                    name="result", type=[FieldDescriptionType.APPLICATION_JSON],
-                    # Optional format hint to provide more information about the expected output
-                    # CSV and ZIP tree format exist and examples are provided in the documentation:
-                    # https://docs.swiss-ai-center.ch/tutorials/create-a-service-to-rotate-an-image/#update-the-format-hint
-                    #
-                    # format_hint={
-                    #     "name": "example.png",
-                    #     "bbox": [100, 100, 200, 200],
-                    # }
+                    name="analysis_result", type=[FieldDescriptionType.TEXT_PLAIN]
                 ),
             ],
             tags=[
@@ -74,21 +54,46 @@ class MyService(Service):
                 ),
             ],
             has_ai=False,
-            # OPTIONAL: CHANGE THE DOCS URL TO YOUR SERVICE'S DOCS
-            docs_url="https://docs.swiss-ai-center.ch/reference/core-concepts/service/",
+            docs_url="http://localhost:9091/docs",
         )
         self._logger = get_logger(settings)
 
-    # TODO: 5. CHANGE THE PROCESS METHOD (CORE OF THE SERVICE)
     def process(self, data):
-        # NOTE that the data is a dictionary with the keys being the field names set in the data_in_fields
-        # The objects in the data variable are always bytes. It is necessary to convert them to the desired type
-        # before using them.
-        # raw = data["image"].data
-        # input_type = data["image"].type
-        # ... do something with the raw data
+        raw_bytes = data["sheet_music"].data
+        input_type = data["sheet_music"].type
 
-        # NOTE that the result must be a dictionary with the keys being the field names set in the data_out_fields
+        # Check if the incoming asset is a PDF document
+        if "pdf" in input_type.lower():
+            from pdf2image import convert_from_bytes
+
+            # Render page 1 of the PDF into a PIL Image at 200 DPI
+            pages = convert_from_bytes(raw_bytes, dpi=200, first_page=1, last_page=1)
+            # Convert the PIL image into a grayscale numpy array for OpenCV
+            img = cv2.cvtColor(np.array(pages[0]), cv2.COLOR_RGB2GRAY)
+        else:
+            # Standard image fallback path
+            img = cv2.imdecode(np.frombuffer(raw_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+
+        # Calculate structural ink footprint mapping
+        _, binary = cv2.threshold(img, 127, 255, cv2.THRESH_BINARY_INV)
+        dark_pixels = np.sum(binary == 255)
+        density = (dark_pixels / binary.size) * 100
+
+        # Map to 0-100% Affinity Score boundaries
+        min_d, max_d = 3.0, 12.0
+        clamped = max(min_d, min(density, max_d))
+        affinity = ((clamped - min_d) / (max_d - min_d)) * 100
+
+        if affinity > 75:
+            analysis = "Strong Counterpoint: Matches Bach's dense polyphonic texture."
+        elif affinity > 40:
+            analysis = "Moderate Texture: Reminiscent of generic Baroque or dense Classical movements."
+        else:
+            analysis = "Sparse Texture: Highly unlikely to be Bach (resembles Pop lead sheets)."
+
+        verdict = f"Bach Style Affinity: {affinity:.1f}%\nNotation Density: {density:.2f}%\nAnalysis: {analysis}"
         return {
-            "result": TaskData(data=..., type=FieldDescriptionType.APPLICATION_JSON)
+            "analysis_result": TaskData(
+                data=verdict.encode("utf-8"), type=FieldDescriptionType.TEXT_PLAIN
+            )
         }
