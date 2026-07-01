@@ -47,21 +47,17 @@ async def lifespan(app: FastAPI):
         for engine_url in settings.engine_urls:
             announced = False
             while not announced and retries > 0:
-                announced = await service_service.announce_service(
-                    my_service, engine_url
-                )
+                announced = await service_service.announce_service(my_service, engine_url)
                 retries -= 1
                 if not announced:
                     time.sleep(settings.engine_announce_retry_delay)
                     if retries == 0:
-                        logger.warning(
-                            f"Aborting service announcement after "
-                            f"{settings.engine_announce_retries} retries"
-                        )
+                        logger.warning(f"Aborting service announcement after "
+                                       f"{settings.engine_announce_retries} retries")
 
     async def run_heartbeat(my_service: Service, interval: int = 30):
         # Get interval from settings or default to 30 seconds
-        interval = getattr(settings, "heartbeat_interval", interval)
+        interval = getattr(settings, 'heartbeat_interval', interval)
 
         while True:
             # Wait for the defined interval before sending the next ping
