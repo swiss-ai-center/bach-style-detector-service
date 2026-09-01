@@ -1,35 +1,31 @@
 name: Template Sync
 
 on:
-  # Cronjob trigger (runs on the 1st of every month at midnight)
   schedule:
-  - cron: "0 0 1 * *"
-  # Manual trigger
+    - cron: "0 0 1 * *"
   workflow_dispatch:
 
 jobs:
   repo-sync:
     runs-on: ubuntu-latest
-    # Grant necessary permissions to create pull requests
     permissions:
       contents: write
       pull-requests: write
 
     steps:
-      # Checkout the dev branch with full history
-      - name: Checkout
+      - name: Checkout dev branch
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.TEMPLATE_SYNC_PAT }}
           ref: dev
           fetch-depth: 0
+          token: ${{ secrets.TEMPLATE_SYNC_PAT }}
 
-      # Force Git to attach to the dev branch locally
-      - name: Attach detached HEAD to dev branch
-        run: git checkout -B dev
+      - name: Setup git config
+        run: |
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
 
-      # Run the template sync action and assign an ID to capture its outputs
-      - name: actions-template-sync
+      - name: Run template sync
         id: sync
         uses: AndreasAugustin/actions-template-sync@v2
         env:
@@ -40,11 +36,9 @@ jobs:
           pr_labels: template-sync,automated-pr
           source_gh_token: ${{ secrets.TEMPLATE_SYNC_PAT }}
 
-      # Automatically change the PR target branch to dev using the GitHub CLI
-      - name: Change PR base branch to dev
-        if: steps.sync.outputs.pr_branch != ''
+      - name: Change PR base to dev
+        if: steps.sync.outputs.pr_number != ''
         env:
-          # The GitHub CLI requires the GH_TOKEN environment variable
           GH_TOKEN: ${{ secrets.TEMPLATE_SYNC_PAT }}
         run: |
-          gh pr edit ${{ steps.sync.outputs.pr_branch }} --base dev
+          gh pr edit ${{ steps.sync.outputs.pr_number }} --base dev
